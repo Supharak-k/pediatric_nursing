@@ -4,6 +4,7 @@ const roomFromQr = new URLSearchParams(location.search).get('room');
 const teacher = roomFromQr === null;
 const voteButtons = [...document.querySelectorAll('.vote-btn')];
 let room = roomFromQr;
+let onlineRoom = false;
 let key = null;
 let snapshot;
 let busy = false;
@@ -155,16 +156,20 @@ function renderQr() {
     container.replaceChildren();
     link.removeAttribute('href');
     link.textContent = '';
-    if (!address) {
+    if (!onlineRoom && !address) {
         container.textContent = 'ไม่พบ IP เครือข่าย กรุณาเชื่อมต่อ Wi-Fi แล้วเปิดเกมใหม่';
         return;
     }
     const url = new URL('/', location.href);
-    url.hostname = address;
+    if (!onlineRoom) url.hostname = address;
     url.searchParams.set('room', room);
     link.href = url.href;
     link.textContent = url.href;
-    drawRoomQr(container, url.href);
+    if (new TextEncoder().encode(url.href).length <= 78) {
+        drawRoomQr(container, url.href);
+    } else {
+        container.textContent = 'ลิงก์ยาวเกินขนาด QR Code กรุณาแชร์ลิงก์ด้านล่าง';
+    }
 }
 
 let actionVersion = 0;
@@ -248,22 +253,39 @@ function speakThai(text) {
     speechSynthesis.speak(message);
 }
 
-$('btn-role-teacher').addEventListener('click', event => withAction(event.currentTarget, async () => {
-    if (!['localhost', '127.0.0.1'].includes(location.hostname)) {
-        showToast('เปิดหน้าจออาจารย์จากเครื่องที่รันเกมผ่าน localhost', 'error');
+$('form-teacher-room').addEventListener('submit', event => {
+    event.preventDefault();
+    withAction($('btn-role-teacher'), openTeacherRoom);
+});
+
+async function openTeacherRoom() {
+    const field = $('teacher-password-field');
+    const input = $('teacher-password');
+    let opened;
+    try {
+        opened = await request('/api/rooms', field.hidden ? {} : { password: input.value });
+    } catch (error) {
+        if (error.status !== 401 || !field.hidden) throw error;
+        field.hidden = false;
+        input.required = true;
+        input.focus();
         return;
     }
-    const opened = await request('/api/rooms', {});
+    input.value = '';
+    onlineRoom = opened.online;
     room = opened.code;
     key = opened.hostKey;
     $('join-network').replaceChildren(...opened.addresses.map(address => new Option(address, address)));
     $('network-label').hidden = $('join-network').hidden = opened.addresses.length < 2;
+    $('join-instructions').textContent = onlineRoom
+        ? 'นักศึกษาเข้าร่วมผ่าน Wi-Fi หรืออินเทอร์เน็ตมือถือได้'
+        : 'มือถือและเครื่องอาจารย์ต้องอยู่ในเครือข่ายเดียวกัน';
     $('display-room-code').textContent = room.slice(0, 6).toUpperCase();
     $('room-badge').classList.remove('hidden');
     $('btn-close-session').classList.remove('hidden');
     renderQr();
     applyState(opened.state);
-}));
+}
 $('join-network').addEventListener('change', renderQr);
 $('btn-start-game').addEventListener('click', event => {
     unlockAudioEngine();
@@ -433,7 +455,7 @@ function renderWordCloud(reflections) {
 
 
 
-/* Version 4-L, byte mode. A fixed version accommodates the IPv4 room URLs. */
+/* Version 4-L, byte mode, for URLs of up to 78 bytes. */
 function drawRoomQr(container, url) {
     const bytes = new TextEncoder().encode(url);
     if (bytes.length > 78) throw new Error('QR URL exceeds 78 bytes');

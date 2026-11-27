@@ -145,8 +145,12 @@
             <h2 class="text-2xl font-bold text-slate-800 mb-2">ยินดีต้อนรับสู่ห้องเรียนจำลอง</h2>
             <p class="text-slate-500 text-sm mb-8">เปิดรับนักศึกษาด้วย QR Code แล้วเริ่มสถานการณ์เมื่อพร้อม</p>
 
-            <div class="space-y-4">
-                <button id="btn-role-teacher" class="w-full py-4 px-6 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-2xl font-semibold shadow-lg shadow-blue-500/30 transition transform hover:-translate-y-0.5 flex items-center justify-between">
+            <form id="form-teacher-room" class="space-y-4">
+                <div id="teacher-password-field" hidden>
+                    <label for="teacher-password" class="block text-left text-sm font-semibold mb-2">รหัสสำหรับอาจารย์</label>
+                    <input id="teacher-password" type="password" autocomplete="current-password" class="w-full p-2 border rounded-lg">
+                </div>
+                <button id="btn-role-teacher" type="submit" class="w-full py-4 px-6 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-2xl font-semibold shadow-lg shadow-blue-500/30 transition transform hover:-translate-y-0.5 flex items-center justify-between">
                     <div class="flex items-center gap-4">
                         <div class="bg-white/20 p-3 rounded-xl"><i class="fa-solid fa-chalkboard-user text-xl"></i></div>
                         <div class="text-left">
@@ -156,7 +160,7 @@
                     </div>
                     <i class="fa-solid fa-chevron-right"></i>
                 </button>
-            </div>
+            </form>
         </div>
 
         <!-- VIEW 1: Student Join Screen -->
@@ -188,7 +192,7 @@
                 <div class="md:col-span-5 flex flex-col items-center bg-slate-50 p-6 rounded-2xl border border-slate-200 text-center">
                     <span class="bg-blue-100 text-blue-700 text-xs font-bold px-3 py-1 rounded-full mb-3">สแกนเพื่อเข้าร่วม</span>
                     <div id="qrcode-container" class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 mb-3 flex items-center justify-center min-h-[190px] min-w-[190px]"></div>
-                    <p class="text-xs text-slate-600 mb-2">มือถือและเครื่องอาจารย์ต้องอยู่ในเครือข่ายเดียวกัน</p>
+                    <p id="join-instructions" class="text-xs text-slate-600 mb-2">มือถือและเครื่องอาจารย์ต้องอยู่ในเครือข่ายเดียวกัน</p>
                     <label id="network-label" for="join-network" class="text-xs font-semibold">เลือก IP ของเครือข่ายห้องเรียน</label>
                     <select id="join-network" class="w-full p-2 border rounded-lg"></select>
                     <a id="join-link" class="text-xs text-indigo-700 underline break-all mt-3" target="_blank" rel="noopener"></a>

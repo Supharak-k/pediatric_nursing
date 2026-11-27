@@ -1,6 +1,17 @@
 
 # Ped-Triage Sim
 
+## เปิดใช้งานออนไลน์จาก GitHub
+
+เกมใช้ Node.js เก็บสถานะห้อง โหวต และ Reflection จึงต้องมี Web Service สำหรับรัน `server.cjs` ส่วน GitHub ใช้เก็บซอร์สโค้ด
+
+1. Push โค้ดขึ้น GitHub ให้มี `render.yaml` ที่รากของ repository
+2. ที่ [Render Dashboard](https://dashboard.render.com/) เลือก **New → Blueprint** เชื่อม repository จาก GitHub เลือก branch ที่ push แล้วกด deploy
+3. เมื่อ deploy สำเร็จ เปิด Web Service ที่สร้างขึ้น ไปที่ **Environment** เพื่อดูค่า `TEACHER_PASSWORD` ที่ Render สร้างให้ เก็บรหัสนี้ไว้สำหรับผู้สอน
+4. อาจารย์เปิด URL แบบ HTTPS ของ Web Service กด **เปิด QR Code** กรอกรหัส แล้วกด **เปิด QR Code** อีกครั้ง นักศึกษาใช้กล้องมือถือสแกน QR Code หรือเปิดลิงก์ที่แสดงใต้ QR Code ผ่านอินเทอร์เน็ตได้
+
+แผน Free อาจใช้เวลาปลุกเซิร์ฟเวอร์เมื่อเปิดครั้งแรก ควรเปิดหน้าเกมก่อนเริ่มสอน ห้องและผลโหวตเก็บในหน่วยความจำของเซิร์ฟเวอร์ เมื่อ deploy ใหม่หรือเซิร์ฟเวอร์รีสตาร์ต ให้เปิดห้องและแจก QR Code ใหม่
+
 ## เปิดเล่นในห้องเรียน
 
 1. แตกไฟล์ ZIP ไว้ในโฟลเดอร์เดียวกันทั้ง 4 ไฟล์ เครื่องอาจารย์ต้องมี Node.js 20 ขึ้นไป

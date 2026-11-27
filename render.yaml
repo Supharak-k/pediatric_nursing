@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ped-triage-sim
+    runtime: node
+    plan: free
+    buildCommand: node --check server.cjs && node --check game.js
+    startCommand: node server.cjs
+    healthCheckPath: /
+    envVars:
+      - key: PUBLIC_MODE
+        value: "1"
+      - key: TEACHER_PASSWORD
+        generateValue: true

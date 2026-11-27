@@ -1,10 +1,17 @@
 const http = require('node:http');
 const { readFileSync } = require('node:fs');
 const { networkInterfaces } = require('node:os');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { join } = require('node:path');
 
 const port = Number(process.env.PORT || 3000);
+const online = process.env.PUBLIC_MODE === '1';
+const teacherPassword = process.env.TEACHER_PASSWORD;
+const passwordDigest = password => createHash('sha256').update(password).digest();
+if (online && (!teacherPassword || teacherPassword.length < 16)) {
+    throw new Error('PUBLIC_MODE requires TEACHER_PASSWORD with at least 16 characters.');
+}
+const teacherDigest = online ? passwordDigest(teacherPassword) : null;
 const html = readFileSync(join(__dirname, 'pediatric_nursing_triage_game.html'));
 const script = readFileSync(join(__dirname, 'game.js'));
 const addresses = [...new Set(Object.values(networkInterfaces()).flat()
@@ -56,7 +63,7 @@ function openRoom() {
         phase: 'lobby', scene: 0, deadline: 0, lastHostSeen: Date.now()
     };
     rooms.set(code, room);
-    return { code, hostKey: room.hostKey, addresses, state: state(room, true) };
+    return { code, hostKey: room.hostKey, online, addresses: online ? [] : addresses, state: state(room, true) };
 }
 
 function changeRoom(room, action) {
@@ -84,7 +91,12 @@ async function api(request, url) {
         if (origin && new URL(origin).host !== request.headers.host) fail(403, 'คำขอไม่ได้มาจากหน้าเกม');
     }
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
-        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) {
+        if (online) {
+            const { password } = await readBody(request);
+            if (typeof password !== 'string' || !timingSafeEqual(passwordDigest(password), teacherDigest)) {
+                fail(401, 'กรุณากรอกรหัสสำหรับอาจารย์ให้ถูกต้อง');
+            }
+        } else if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)) {
             fail(403, 'กรุณาเปิดหน้าจออาจารย์จากเครื่องที่รันเกมผ่าน localhost');
         }
         return openRoom();

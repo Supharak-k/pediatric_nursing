@@ -1,0 +1,10 @@
+{
+  "name": "ped-triage-sim",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch server.cjs --dev"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

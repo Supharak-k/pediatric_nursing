@@ -9,5 +9,3 @@ services:
     envVars:
       - key: PUBLIC_MODE
         value: "1"
-      - key: TEACHER_PASSWORD
-        generateValue: true

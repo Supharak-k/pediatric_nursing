@@ -1,0 +1,201 @@
+body[data-role="student"] {
+    display: flex;
+    flex-direction: column;
+}
+#app-container:has(> :is(#view-student-join, #view-student-waiting, #view-student-locked, #view-student-reflection, #view-closed):not(.hidden)) {
+    flex: 1;
+    align-content: safe center;
+}
+:is(#view-student-join,#view-student-waiting,#view-student-locked,#view-closed,#view-student-reflection), #input-student-name { text-align: center; }
+#btn-submit-join, #btn-submit-reflection { width: 100%; }
+#btn-submit-join { margin-top: 1.3rem; }
+#waiting-student-name, #chosen-letter { color: var(--orange-ink); }
+#app-container > :is(#view-student-locked, #view-closed) { background: var(--surface-warm); }
+#vote-options-container { display: grid; gap: .6rem; }
+.vote-btn { display: flex; align-items: center; text-align: left; gap: .8rem; border: 2px solid transparent; }
+.vote-btn.is-selected { border-color: var(--orange-ink); opacity: 1; }
+#student-voted-feedback, #reflection-sent-msg { margin-top: .8rem; padding: .6rem; background: var(--surface-accent); color: var(--orange-ink); border-radius: .7rem; }
+
+/* ---------- Waiting lobby ---------- */
+#view-student-waiting {
+    position: relative;
+    overflow: hidden;
+    padding: clamp(1.8rem, 6vw, 2.8rem) clamp(1.2rem, 5vw, 2rem);
+    border: 1px solid var(--border-warm);
+    background:
+        radial-gradient(circle at 50% -10%, var(--surface-accent) 0, transparent 60%),
+        var(--surface);
+    box-shadow: 0 18px 48px #70341024;
+}
+#view-student-waiting > div:first-child {
+    position: relative;
+    width: 8rem; height: 10rem;
+    margin: 0 auto 1.4rem;
+}
+#view-student-waiting > div:first-child > div:first-child {
+    position: absolute;
+    left: 50%; bottom: 0;
+    width: 8rem; height: 8rem;
+    margin-left: -4rem;
+    border-radius: 50%;
+    background: var(--orange);
+    opacity: .25;
+    animation: lobby-ping 2.2s cubic-bezier(0, 0, .2, 1) infinite;
+}
+#view-student-waiting > div:first-child > div:last-child {
+    position: relative;
+    width: 100%; height: 100%;
+    display: flex; align-items: flex-end; justify-content: center;
+    animation: lobby-float 3.2s ease-in-out infinite;
+}
+#view-student-waiting > div:first-child img {
+    height: 100%; width: auto;
+    filter: drop-shadow(0 8px 10px #7034102e);
+}
+#view-student-waiting h2 { font-size: 1.55rem; margin: 0 0 .4rem; }
+#view-student-waiting > p { color: var(--muted); font-size: 1rem; margin: 0 0 1.6rem; }
+#view-student-waiting > span {
+    display: inline-flex; align-items: center; gap: .55rem;
+    padding: .65rem 1.2rem;
+    font-size: .92rem; font-weight: 500;
+    border-radius: 999px;
+    background: var(--surface-warm);
+    border: 1px dashed var(--border-strong);
+    color: var(--orange-ink);
+}
+#view-student-waiting > span i { animation: lobby-pulse 1.6s ease-in-out infinite; }
+#view-student-waiting > span::after {
+    content: "";
+    display: inline-block;
+    width: 1.1em; text-align: left;
+    animation: lobby-dots 1.4s steps(4, end) infinite;
+}
+@keyframes lobby-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes lobby-ping { 0% { transform: scale(.9); opacity: .35; } 80%, 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes lobby-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes lobby-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+@media (prefers-reduced-motion: reduce) {
+    #view-student-waiting * { animation: none !important; }
+}
+
+/* ---------- Locked screen ---------- */
+#app-container > #view-student-locked {
+    background: #fff;
+    padding: clamp(2rem, 7vw, 3rem) clamp(1.2rem, 5vw, 2rem);
+    border: 1px solid var(--border-warm);
+    box-shadow: 0 18px 48px #70341024;
+}
+#view-student-locked > span {
+    display: inline-flex; align-items: center; gap: .45rem;
+    margin-bottom: 1.2rem; padding: .35rem .9rem;
+    font-size: .78rem; font-weight: 600;
+    border-radius: 999px;
+    background: var(--surface-accent);
+    border: 1px solid var(--border-warm);
+    color: var(--orange-ink);
+}
+#view-student-locked h2 { font-size: 1.9rem; line-height: 1.35; margin: 0; }
+.locked-icon {
+    width: 5.5rem; height: 5.5rem; margin: 0 auto 1.3rem;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 1.6rem; color: #fff;
+    background: linear-gradient(145deg, #ff8a4c, var(--orange) 55%, #c4481b);
+    box-shadow: 0 10px 26px #f1642255, inset 0 3px 6px #ffffff40;
+    animation: lobby-float 3.2s ease-in-out infinite;
+}
+.locked-icon svg { width: 3rem; height: 3rem; }
+@media (prefers-reduced-motion: reduce) { .locked-icon { animation: none; } }
+
+/* ---------- Vote screen ---------- */
+#view-student-vote > div:first-child {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 1.2rem;
+}
+#view-student-vote > div:first-child > span {
+    padding: .35rem .9rem; border-radius: 999px;
+    background: var(--surface-accent); color: var(--orange-ink);
+    font-size: .85rem; font-weight: 500; letter-spacing: 0;
+}
+#view-student-vote > div:first-child > div {
+    display: flex; align-items: baseline; gap: .15rem;
+    padding: 0; border: 0; background: none;
+    font-family: inherit; font-weight: 400; font-size: 1.2rem;
+    color: var(--orange-ink);
+}
+#view-student-vote > div:first-child > div i { display: none; }
+#view-student-vote .vote-timer { font-size: 3.2rem; font-weight: 400; line-height: 1; }
+#vote-options-container { gap: .8rem; }
+.vote-btn {
+    align-items: flex-start; gap: .9rem;
+    padding: .9rem 1rem; border: 1px solid var(--border-warm);
+    border-radius: 1rem; background: var(--event-bg);
+    color: var(--event-ink); font-size: 1rem; font-weight: 400;
+}
+.vote-btn:hover:not(:disabled) { filter: none; border-color: var(--event-fill); }
+.vote-btn > div:first-child {
+    width: 2.4rem; height: 2.4rem; border-radius: .7rem;
+    background: var(--event-fill); color: #fff; font-size: 1.1rem; font-weight: 700;
+}
+.vote-btn > div:last-child > div:first-child { font-weight: 600; font-size: 1rem; color: var(--event-ink); }
+.vote-btn > div:last-child > div:last-child { margin-top: .2rem; font-size: .85rem; font-weight: 400; color: var(--muted); }
+.vote-btn.is-selected { border: 2px solid var(--event-fill); box-shadow: 0 4px 14px #7034101f; }
+#view-student-vote > div:first-child > span { background: var(--orange); color: #fff; }
+#view-student-vote > div:first-child > div, #view-student-vote .vote-timer { color: var(--orange); }
+
+/* ---------- Reflection ---------- */
+.reflection-sub { margin: 0; font-size: 1.05rem; font-weight: 500; line-height: 1.5; color: var(--muted); }
+.reflection-sub:last-of-type { margin-bottom: 1.4rem; }
+#input-reflection-word {
+    display: block; width: 100%; min-height: 4.6rem; resize: none;
+    font: inherit; font-size: 1.05rem; line-height: 1.5; text-align: center;
+    border: 1px solid var(--border-strong); border-radius: .9rem;
+    padding: .75rem 1rem; background: var(--surface); color: var(--text);
+}
+#input-reflection-word::placeholder { color: var(--muted); opacity: .65; }
+#view-student-reflection h2 { color: var(--orange); }
+#view-student-locked h2 { font-weight: 400; margin: 0 0 2.2rem; }
+#view-student-locked > span { margin-bottom: 0; }
+
+/* Event cards: same look as the teacher results cards */
+.vote-btn { display: block; padding: .9rem; border: 1px solid var(--border-warm); border-radius: 1rem; }
+.vote-btn > div { width: 100%; }
+.vote-btn .vote-label { margin-bottom: .45rem; color: var(--event-ink); font-size: .95rem; }
+.vote-btn .vote-label::before {
+    content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: .5rem;
+    border-radius: 50%; background: var(--event-fill);
+}
+.vote-btn > div > div:nth-child(2) { margin-top: 0; font-size: 1.05rem; font-weight: 400; color: var(--text); }
+.vote-btn > div > div:nth-child(3) { margin-top: .2rem; font-size: .85rem; color: var(--muted); }
+.vote-btn::after { content: ""; display: block; height: .4rem; margin-top: .8rem; border-radius: 999px; background: var(--event-fill); }
+.vote-btn.is-selected { border: 2px solid var(--event-fill); }
+
+.vote-btn::after { display: none; }
+.vote-btn .vote-label { margin-bottom: .6rem; font-size: 1rem; }
+.vote-btn .vote-label::before { display: none; }
+.vote-btn .vote-title { font-size: 1rem; color: var(--text); }
+.vote-btn > div:first-child {
+    width: 100%; height: auto; border-radius: 0;
+    background: none; color: inherit; font-size: inherit; font-weight: 400;
+}
+.vote-btn > div:last-child > div:first-child, .vote-btn > div:last-child > div:last-child { margin: 0; }
+.vote-btn .vote-label { margin-bottom: .6rem; color: var(--event-ink); }
+.vote-btn .vote-title { color: var(--text); font-size: 1rem; }
+.vote-btn > div:first-child {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+}
+.vote-btn .vote-label { margin: 0; flex: none; }
+.vote-btn .vote-title { text-align: right; }
+.vote-btn > div:first-child { justify-content: flex-start; gap: .9rem; }
+.vote-btn .vote-label { font-size: 1.5rem; line-height: 1.25; }
+.vote-btn .vote-title { text-align: left; }
+.vote-btn > div:first-child { justify-content: flex-start; gap: 1rem; }
+.vote-btn .vote-label { font-size: 1.5rem; line-height: 1.25; }
+.vote-btn .vote-title { text-align: left; }
+.vote-btn .vote-label { font-size: 2.6rem; line-height: 1; min-width: 2.4rem; text-align: center; }
+.vote-btn > div:first-child { align-items: center; }
+
+/* Final vote card sizing (overrides older .vote-btn rules) */
+#vote-options-container .vote-btn { padding: 1.5rem 1.4rem; min-height: 6.5rem; display: flex; align-items: center; }
+#vote-options-container .vote-btn > div:first-child { display: flex; align-items: center; justify-content: flex-start; gap: 1.2rem; width: 100%; }
+#vote-options-container .vote-btn .vote-label { font-size: 3.5rem !important; line-height: 1 !important; min-width: 3rem; margin: 0 !important; color: var(--event-fill) !important; text-align: center; }
+#vote-options-container .vote-btn .vote-title { font-size: 1.35rem !important; line-height: 1.35; color: var(--text) !important; text-align: left; margin: 0 !important; }

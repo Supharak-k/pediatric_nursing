@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pediatric Ward Triage Simulation - ระบบจำลองสถานการณ์ฉุกเฉินหอผู้ป่วยเด็ก</title>
+    <link rel="stylesheet" href="/shared.css">
+    <link rel="stylesheet" href="/teacher.css">
+</head>
+<body data-role="teacher" class="min-h-screen flex flex-col">
+
+    <!-- Top Navigation / Status Bar -->
+    <header class="shadow-sm border-b px-4 py-3 flex justify-between items-center z-20">
+        <div class="flex items-center space-x-3">
+            <div class="p-2 rounded-xl shadow-sm">
+                <i class="fa-solid fa-hospital-user text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg leading-tight">Ped-Nurse Leadership</h1>
+            </div>
+        </div>
+        <div id="header-controls" class="flex items-center space-x-2">
+            <span id="room-badge" class="hidden text-xs font-semibold px-3 py-1.5 rounded-full border">
+                ห้อง: <span id="display-room-code" class="font-bold">----</span>
+            </span>
+            <button id="btn-sound-toggle" aria-label="เสียง" aria-pressed="true" class="p-2 rounded-lg transition" title="เปิด/ปิดเสียง">
+                <span class="sound-icon" aria-hidden="true"></span>
+            </button>
+            <button id="btn-close-session" class="hidden text-xs font-medium px-3 py-2 rounded-lg shadow-sm transition flex items-center gap-1">
+                <i class="fa-solid fa-power-off"></i> Reset
+            </button>
+        </div>
+    </header>
+
+    <!-- Custom Notification Toast -->
+    <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Main Container -->
+    <p id="connection-status" role="status" hidden class="game-network">กำลังเชื่อมต่อเครื่องอาจารย์อีกครั้ง…</p>
+    <main id="app-container" class="flex-grow flex items-center justify-center p-4">
+
+        <!-- VIEW 0: Role Selection (Landing) -->
+        <div id="view-landing" class="hidden w-full max-w-md rounded-3xl shadow-xl p-6 sm:p-8 text-center">
+            <h2 class="text-2xl font-bold mb-2">ยินดีต้อนรับสู่</h2>
+            <h1 class="text-2xl font-bold mb-2">Ped-Nurse Leadership</h1>
+            <p class="text-sm mb-8">นักศึกษาเข้าร่วมด้วยการแสกน QR Code </p>
+            <p class="text-sm mb-8">แล้วเริ่มสถานการณ์เมื่อพร้อม</p>
+
+            <form id="form-teacher-room" class="space-y-4">
+                <div id="teacher-password-field" hidden>
+                    <label for="teacher-password" class="block text-left text-sm font-semibold mb-2">รหัสสำหรับอาจารย์</label>
+                    <input id="teacher-password" type="password" autocomplete="current-password" class="w-full p-2 border rounded-lg">
+                </div>
+                <button id="btn-role-teacher" type="submit">เปิดห้องจำลอง</button>
+            </form>
+        </div>
+
+        <!-- VIEW 2: Teacher Lobby (QR Code & Waiting Students) -->
+        <div id="view-teacher-lobby" class="hidden w-full max-w-4xl rounded-3xl shadow-xl p-6 sm:p-8 border">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+                <!-- Left: QR Code -->
+                <div class="md:col-span-5 flex flex-col items-center p-6 rounded-2xl border text-center">
+                    <span class="text-xs font-bold px-3 py-1 rounded-full mb-3">สแกนเพื่อเข้าร่วม</span>
+                    <div id="qrcode-container" class="p-3 rounded-2xl shadow-sm border mb-3 flex items-center justify-center min-h-[190px] min-w-[190px]"></div>
+                    <label id="network-label" for="join-network" class="text-xs font-semibold">เลือก IP ของเครือข่ายห้องเรียน</label>
+                    <select id="join-network" class="w-full p-2 border rounded-lg"></select>
+                    <a id="join-link" class="text-xs underline break-all mt-3" target="_blank" rel="noopener"></a>
+                </div>
+
+                <!-- Right: Student List & Start Button -->
+                <div class="md:col-span-7 flex flex-col h-full justify-between">
+                    <div>
+                        <div class="lobby-students-heading">
+                            <h2 class="text-xl font-bold flex items-center gap-2">
+                                <i class="fa-solid fa-users"></i> นักศึกษาที่เข้าร่วมแล้ว
+                            </h2>
+                            <span id="student-count-badge" class="text-sm font-bold px-3 py-1 rounded-full">
+                                0 คน
+                            </span>
+                        </div>
+
+                        <div id="lobby-students-list" class="rounded-2xl p-4 min-h-[200px] max-h-[260px] overflow-y-auto border flex flex-wrap gap-2 content-start">
+                            <div class="w-full h-full flex flex-col items-center justify-center py-10" id="empty-students-msg">
+                                <i class="fa-solid fa-user-clock text-3xl mb-2"></i>
+                                <p class="text-sm">กำลังรอนักศึกษาสแกน QR Code...</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 pt-4 border-t flex flex-col sm:flex-row gap-3 items-center justify-between">
+                        <button id="btn-start-game" class="w-full sm:w-auto px-8 py-3.5 font-bold rounded-xl shadow-lg transition transform hover:scale-105 flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-play"></i> เริ่มสถานการณ์
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <section id="view-presentation" class="hidden">
+            <video id="scene-video" src="/vdo/s0.mp4" controls playsinline preload="none" aria-label="วิดีโอสถานการณ์"></video>
+            <div id="presentation-ready" hidden>
+                <h2>
+                    <span>คุณ</span>
+                    <span>จะเดินไปจัดการเรื่องไหน</span>
+                    <span>เป็นอันดับแรก?</span>
+                </h2>
+                <button id="btn-start-vote" type="button" disabled>เริ่มโหวต</button>
+            </div>
+        </section>
+
+        <!-- VIEW 5B: Teacher Live Voting Dashboard -->
+        <div id="view-teacher-results" class="hidden w-full max-w-5xl rounded-3xl shadow-xl p-6 sm:p-8 border">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b">
+                <div>
+                    <p id="pending-votes" class="font-semibold mt-2"></p>
+                </div>
+                <div class="teacher-vote-actions">
+                    <div class="teacher-countdown" role="timer" aria-labelledby="teacher-countdown-label">
+                        <span class="teacher-clock-icon" aria-hidden="true"></span>
+                        <div>
+                            <span id="teacher-timer" class="vote-timer">01:00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 Columns Results -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Col A -->
+                <div data-event="A" class="border rounded-2xl p-5 flex flex-col">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="font-bold px-3 py-1 rounded-lg text-sm">เหตุการณ์ A</span>
+                        
+                    </div>
+                    <p class="text-xs font-semibold mb-3">Pneumonia</p>
+                    <div class="w-full h-2.5 rounded-full mb-4 overflow-hidden">
+                        <div id="bar-A" class="h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <span id="count-A" class="text-2xl font-extrabold">0</span>
+                    <div id="voters-A" class="flex flex-wrap gap-1.5 mt-auto pt-2 border-t min-h-[60px] content-start"></div>
+                </div>
+
+                <!-- Col B -->
+                <div data-event="B" class="border rounded-2xl p-5 flex flex-col">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="font-bold px-3 py-1 rounded-lg text-sm">เหตุการณ์ B</span>
+                    </div>
+                    <p class="text-xs font-semibold mb-3">Infusion Pump เตือน Occlusion</p>
+                    <div class="w-full h-2.5 rounded-full mb-4 overflow-hidden">
+                        <div id="bar-B" class="h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <span id="count-B" class="text-2xl font-extrabold">0</span>
+                    <div id="voters-B" class="flex flex-wrap gap-1.5 mt-auto pt-2 border-t min-h-[60px] content-start"></div>
+                </div>
+
+                <!-- Col C -->
+                <div data-event="C" class="border rounded-2xl p-5 flex flex-col">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="font-bold px-3 py-1 rounded-lg text-sm">เหตุการณ์ C</span>
+                    </div>
+                    <p class="text-xs font-semibold mb-3">กุมารแพทย์</p>
+                    <div class="w-full h-2.5 rounded-full mb-4 overflow-hidden">
+                        <div id="bar-C" class="h-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <span id="count-C" class="text-2xl font-extrabold">0</span>
+                    <div id="voters-C" class="flex flex-wrap gap-1.5 mt-auto pt-2 border-t min-h-[60px] content-start"></div>
+                </div>
+            </div>
+            <div class="teacher-results-footer">
+                <button id="btn-goto-reflection" class="px-5 py-2.5 font-semibold rounded-xl shadow-md transition text-sm flex items-center gap-2">
+                    <span>ไปหน้า Reflection</span> <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- VIEW 6B: Teacher Word Cloud Display -->
+        <div id="view-teacher-wordcloud" class="hidden w-full max-w-5xl rounded-3xl shadow-xl p-6 sm:p-8 border">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold mt-1">One-Word Reflection & Take-home Message</h2>
+                </div>
+                <div class="text-right">
+                    <span id="reflection-count" class="text-sm font-semibold">0 ข้อความ</span>
+                </div>
+            </div>
+
+            <!-- Word Cloud Canvas Area -->
+            <div id="wordcloud-box" class="w-full min-h-[360px] rounded-3xl border-2 border-dashed p-6 flex flex-wrap items-center justify-center gap-4 content-center relative overflow-hidden">
+                <div id="empty-cloud-msg" class="text-center">
+                    <i class="fa-solid fa-comments text-4xl mb-2 opacity-50"></i>
+                    <p class="text-sm">กำลังรอข้อความ</p>
+                </div>
+            </div>
+
+            <div class="mt-6 flex justify-between items-center">
+                <button id="btn-back-to-results" class="text-sm flex items-center gap-1">
+                    <i class="fa-solid fa-arrow-left"></i> กลับไปดูผลโหวต
+                </button>
+            </div>
+        </div>
+    </main>
+
+
+    <!-- Custom Confirmation Modal (No native alert/confirm) -->
+    <div id="custom-modal" class="hidden fixed inset-0 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div class="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 id="modal-title" class="text-lg font-bold mb-2">ยืนยันการปิดห้องและรีเซตข้อมูล?</h3>
+            <p id="modal-desc" class="text-xs mb-6">ข้อมูลนักศึกษา ผลโหวต และข้อความทั้งหมดในห้องนี้จะถูกลบทิ้งทันที</p>
+            <div class="flex gap-3">
+                <button id="btn-modal-cancel" class="flex-1 py-2.5 font-semibold rounded-xl transition text-sm">ยกเลิก</button>
+                <button id="btn-modal-confirm" class="flex-1 py-2.5 font-semibold rounded-xl transition text-sm">ยืนยันการรีเซต</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/game.js" defer></script>
+</body>
+</html>
+
+
+

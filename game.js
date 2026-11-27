@@ -1,21 +1,17 @@
 
 const $ = id => document.getElementById(id);
 const roomFromQr = new URLSearchParams(location.search).get('room');
-const teacher = roomFromQr === null;
+const teacher = document.body.dataset.role === 'teacher';
 const voteButtons = [...document.querySelectorAll('.vote-btn')];
-let room = roomFromQr;
+let room = teacher ? null : roomFromQr;
 let onlineRoom = false;
 let key = null;
 let snapshot;
 let busy = false;
 let deadline = 0;
 let viewResults = false;
-let lastAnnouncedScene = -1;
 let lastDashboard = '';
 let soundEnabled = true;
-let audio;
-const audioNodes = new Set();
-let narrationTimer;
 
 async function request(path, body) {
     const headers = {};
@@ -45,22 +41,26 @@ function reportError(error) {
 
 function resetView() {
     if (!teacher && room) sessionStorage.removeItem('ped-player:' + room);
-    stopAllAudio();
     room = null;
     key = null;
     snapshot = null;
-    lastDashboard = '';
-    lastAnnouncedScene = -1;
-    viewResults = false;
-    $('room-badge').classList.add('hidden');
-    $('btn-close-session').classList.add('hidden');
-    $('custom-modal').classList.add('hidden');
-    $('qrcode-container').replaceChildren();
-    $('join-link').removeAttribute('href');
-    updateTeacherLobbyStudents([]);
-    updateTeacherVoteDashboard([]);
-    renderWordCloud([]);
-    showView(teacher ? 'view-landing' : 'view-closed');
+    $('connection-status').hidden = true;
+    if (teacher) {
+        resetPresentation();
+        lastDashboard = '';
+        viewResults = false;
+        $('room-badge').classList.add('hidden');
+        $('btn-close-session').classList.add('hidden');
+        $('custom-modal').classList.add('hidden');
+        $('qrcode-container').replaceChildren();
+        $('join-link').removeAttribute('href');
+        updateTeacherLobbyStudents([]);
+        updateTeacherVoteDashboard([]);
+        renderWordCloud([]);
+        showView('view-landing');
+    } else {
+        showView('view-closed');
+    }
 }
 
 async function withAction(button, action) {
@@ -73,7 +73,7 @@ async function withAction(button, action) {
         reportError(error);
     } finally {
         busy = false;
-        if (button) button.disabled = button.id === 'btn-prev-scene' && snapshot?.scene === 1;
+        if (button) button.disabled = false;
         tick();
     }
 }
@@ -109,10 +109,7 @@ function applyState(data) {
             lastDashboard = dashboard;
         }
         if (data.phase === 'lobby') showView('view-teacher-lobby');
-        if (data.phase === 'scenes') {
-            showView('view-scenes');
-            renderTeacherScene(data.scene);
-        }
+        if (data.phase === 'presentation') showView('view-presentation');
         if (data.phase === 'voting' || viewResults) showView('view-teacher-results');
         if (data.phase === 'reflection' && !viewResults) showView('view-teacher-wordcloud');
         $('btn-goto-reflection').querySelector('span').textContent = data.phase === 'reflection' ? 'กลับหน้า Reflection' : 'เปิด Reflection';
@@ -123,13 +120,13 @@ function applyState(data) {
     } else {
         $('waiting-student-name').textContent = data.player.name;
         if (data.phase === 'lobby') showView('view-student-waiting');
-        if (data.phase === 'scenes') showView('view-student-locked');
+        if (data.phase === 'presentation') showView('view-student-locked');
         if (data.phase === 'voting') showView('view-student-vote');
         if (data.phase === 'reflection') showView('view-student-reflection');
         $('chosen-letter').textContent = data.player.choice || '';
         $('student-voted-feedback').classList.toggle('hidden', !data.player.choice);
         for (const button of voteButtons) {
-            button.classList.toggle('border-emerald-500', button.dataset.choice === data.player.choice);
+            button.classList.toggle('is-selected', button.dataset.choice === data.player.choice);
         }
         $('form-reflection').classList.toggle('hidden', Boolean(data.player.reflection));
         $('reflection-sent-msg').classList.toggle('hidden', !data.player.reflection);
@@ -141,9 +138,15 @@ function tick() {
     if (!snapshot) return;
     const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
     const voting = snapshot.phase === 'voting' && seconds > 0;
-    $('teacher-timer').textContent = seconds;
+    if (teacher) {
+        const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+        const remainingSeconds = String(seconds % 60).padStart(2, '0');
+        $('teacher-timer').textContent = minutes + ':' + remainingSeconds;
+        $('btn-start-vote').disabled = busy || snapshot.phase !== 'presentation' || !$('scene-video').ended;
+        $('btn-goto-reflection').disabled = busy || voting;
+        return;
+    }
     $('student-timer').textContent = seconds;
-    $('btn-goto-reflection').disabled = busy || voting;
     $('btn-submit-join').disabled = busy || snapshot.phase !== 'lobby';
     $('vote-closed').classList.toggle('hidden', voting || Boolean(snapshot.player?.choice));
     for (const button of voteButtons) button.disabled = busy || !voting || Boolean(snapshot.player?.choice);
@@ -178,85 +181,64 @@ async function hostAction(action, button) {
     await withAction(button, async () => {
         actionVersion++;
         const data = await request(roomPath('/host'), { action });
-        if (data.phase !== 'scenes') stopAllAudio();
+        if (action === 'start-vote') resetPresentation();
         applyState(data);
     });
 }
 
-function unlockAudioEngine() {
-    try {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!Audio || !soundEnabled) return;
-        audio ||= new Audio();
-        audio.resume().catch(() => {});
-    } catch {}
-}
-
-function stopAllAudio() {
-    clearTimeout(narrationTimer);
-    window.speechSynthesis?.cancel();
-    for (const node of audioNodes) node.stop();
-    audioNodes.clear();
-}
-
-function tone(start, duration, frequency, endFrequency, volume, type = 'sine') {
-    if (!audio || !soundEnabled) return;
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, start);
-    oscillator.frequency.exponentialRampToValueAtTime(endFrequency, start + duration);
-    gain.gain.setValueAtTime(0.001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + duration * 0.2);
-    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-    oscillator.connect(gain).connect(audio.destination);
-    audioNodes.add(oscillator);
-    oscillator.onended = () => {
-        audioNodes.delete(oscillator);
-        oscillator.disconnect();
-        gain.disconnect();
-    };
-    oscillator.start(start);
-    oscillator.stop(start + duration);
-}
-
-function playScene1Audio() {
-    stopAllAudio();
-    if (!soundEnabled) return;
-    if (audio) {
-        const start = audio.currentTime + 0.03;
-        for (let i = 0; i < 8; i++) {
-            tone(start + i * 0.9, 0.10, 880, 880, 0.055);
-            tone(start + i * 0.9 + 0.15, 0.10, 880, 880, 0.055);
-        }
-        for (let i = 0; i < 3; i++) {
-            const onset = start + 0.3 + i * 1.2;
-            tone(onset, 0.58, 610, 365, 0.025, 'triangle');
-            tone(onset + 0.045, 0.45, 1220, 730, 0.007);
-        }
+function leavePresentationFullscreen() {
+    const view = $('view-presentation');
+    if (!view) return;
+    view.classList.remove('is-viewport');
+    if (view.contains(document.fullscreenElement)) {
+        document.exitFullscreen().catch(() => {});
     }
-    narrationTimer = setTimeout(() => speakThai('สมมติว่าตอนนี้เวลา 8 นาฬิกา 5 นาที คุณเป็นหัวหน้าทีมคนเดียวที่ยืนอยู่หน้าเคาน์เตอร์หอผู้ป่วยเด็ก และเกิด 3 เหตุการณ์พร้อมกันในวินาทีเดียว'), 750);
 }
 
-function playBeepAlert(note) {
-    if (!audio) return;
-    const frequency = { E5: 659, G5: 784, C5: 523 }[note];
-    tone(audio.currentTime + 0.03, 0.15, frequency, frequency, 0.06);
+async function enterPresentationFullscreen() {
+    const view = $('view-presentation');
+    const video = $('scene-video');
+    try {
+        if (view.requestFullscreen) {
+            await view.requestFullscreen();
+            if (video.hidden || video.error) leavePresentationFullscreen();
+            return;
+        }
+    } catch {
+        // The viewport layout is available when native fullscreen is denied.
+    }
+    if (!video.hidden && !video.error) view.classList.add('is-viewport');
 }
 
-function speakThai(text) {
-    if (!soundEnabled || !window.speechSynthesis) return;
-    const message = new SpeechSynthesisUtterance(text);
-    message.lang = 'th-TH';
-    message.voice = speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith('th')) || null;
-    if (!message.voice && speechSynthesis.getVoices().length) showToast('เครื่องนี้ไม่มีเสียงอ่านภาษาไทย กรุณาอ่านโจทย์จากจอ');
-    speechSynthesis.speak(message);
+function playPresentation() {
+    const video = $('scene-video');
+    video.muted = !soundEnabled;
+    video.hidden = false;
+    $('presentation-ready').hidden = true;
+    showView('view-presentation');
+    // Use the Start Game click for both playback with sound and fullscreen.
+    video.play().catch(error => {
+        if (error.name === 'NotAllowedError' && !video.hidden) {
+            showToast('กรุณากดเล่นบนวิดีโอ', 'error');
+        }
+    });
+    enterPresentationFullscreen();
 }
 
-$('form-teacher-room').addEventListener('submit', event => {
-    event.preventDefault();
-    withAction($('btn-role-teacher'), openTeacherRoom);
-});
+function resetPresentation() {
+    const video = $('scene-video');
+    video.pause();
+    if (video.currentTime > 0) video.currentTime = 0;
+    video.hidden = true;
+    $('presentation-ready').hidden = true;
+    leavePresentationFullscreen();
+}
+
+function setSoundEnabled(enabled) {
+    soundEnabled = enabled;
+    $('btn-sound-toggle').setAttribute('aria-pressed', String(enabled));
+    $('scene-video').muted = !enabled;
+}
 
 async function openTeacherRoom() {
     const field = $('teacher-password-field');
@@ -277,103 +259,126 @@ async function openTeacherRoom() {
     key = opened.hostKey;
     $('join-network').replaceChildren(...opened.addresses.map(address => new Option(address, address)));
     $('network-label').hidden = $('join-network').hidden = opened.addresses.length < 2;
-    $('join-instructions').textContent = onlineRoom
-        ? 'นักศึกษาเข้าร่วมผ่าน Wi-Fi หรืออินเทอร์เน็ตมือถือได้'
-        : 'มือถือและเครื่องอาจารย์ต้องอยู่ในเครือข่ายเดียวกัน';
+    const instructions = $('join-instructions');
+    if (instructions) {
+        instructions.textContent = onlineRoom
+            ? 'นักศึกษาเข้าร่วมผ่าน Wi-Fi หรืออินเทอร์เน็ตมือถือได้'
+            : 'มือถือและเครื่องอาจารย์ต้องอยู่ในเครือข่ายเดียวกัน';
+    }
     $('display-room-code').textContent = room.slice(0, 6).toUpperCase();
     $('room-badge').classList.remove('hidden');
     $('btn-close-session').classList.remove('hidden');
     renderQr();
     applyState(opened.state);
 }
-$('join-network').addEventListener('change', renderQr);
-$('btn-start-game').addEventListener('click', event => {
-    unlockAudioEngine();
-    hostAction('start', event.currentTarget);
-});
-$('btn-prev-scene').addEventListener('click', event => hostAction('previous', event.currentTarget));
-$('btn-next-scene').addEventListener('click', event => hostAction('next', event.currentTarget));
-$('btn-goto-reflection').addEventListener('click', event => {
-    if (snapshot?.phase === 'reflection') {
-        viewResults = false;
-        applyState(snapshot);
-    } else {
-        hostAction('reflection', event.currentTarget);
-    }
-});
-$('btn-back-to-results').addEventListener('click', () => {
-    viewResults = true;
-    applyState(snapshot);
-});
-$('btn-sound-toggle').addEventListener('click', () => {
-    soundEnabled = !soundEnabled;
-    $('btn-sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
-    $('sound-icon').className = soundEnabled ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark';
-    if (soundEnabled) unlockAudioEngine();
-    else stopAllAudio();
-});
-$('btn-replay-voice').addEventListener('click', () => {
-    soundEnabled = true;
-    $('btn-sound-toggle').setAttribute('aria-pressed', 'true');
-    $('sound-icon').className = 'fa-solid fa-volume-high';
-    unlockAudioEngine();
-    playScene1Audio();
-});
 
-$('form-student-join').addEventListener('submit', event => {
-    event.preventDefault();
-    withAction($('btn-submit-join'), async () => {
-        actionVersion++;
-        if (!key) {
-            const bytes = crypto.getRandomValues(new Uint8Array(24));
-            key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+function bindTeacherControls() {
+    $('form-teacher-room').addEventListener('submit', event => {
+        event.preventDefault();
+        withAction($('btn-role-teacher'), openTeacherRoom);
+    });
+    $('join-network').addEventListener('change', renderQr);
+    $('btn-start-game').addEventListener('click', async event => {
+        if (busy || snapshot?.phase !== 'lobby') return;
+        playPresentation();
+        await hostAction('start', event.currentTarget);
+        if (snapshot?.phase !== 'presentation') {
+            resetPresentation();
+            if (snapshot?.phase === 'lobby') showView('view-teacher-lobby');
         }
-        sessionStorage.setItem('ped-player:' + room, key);
-        applyState(await request(roomPath('/join'), { name: $('input-student-name').value, key }));
     });
-});
-for (const button of voteButtons) {
-    button.addEventListener('click', () => withAction(button, async () => {
+    $('btn-start-vote').addEventListener('click', event => {
+        if (snapshot?.phase === 'presentation' && $('scene-video').ended) {
+            hostAction('start-vote', event.currentTarget);
+        }
+    });
+    $('btn-goto-reflection').addEventListener('click', event => {
+        if (snapshot?.phase === 'reflection') {
+            viewResults = false;
+            applyState(snapshot);
+        } else {
+            hostAction('reflection', event.currentTarget);
+        }
+    });
+    $('btn-back-to-results').addEventListener('click', () => {
+        viewResults = true;
+        applyState(snapshot);
+    });
+    $('btn-sound-toggle').addEventListener('click', () => setSoundEnabled(!soundEnabled));
+    $('scene-video').addEventListener('volumechange', event => {
+        if (soundEnabled === event.currentTarget.muted) setSoundEnabled(!event.currentTarget.muted);
+    });
+    $('scene-video').addEventListener('ended', event => {
+        event.currentTarget.hidden = true;
+        $('presentation-ready').hidden = false;
+        tick();
+        if (!$('btn-start-vote').disabled) $('btn-start-vote').focus();
+    });
+    $('scene-video').addEventListener('error', event => {
+        if (event.currentTarget.hidden) return;
+        leavePresentationFullscreen();
+        showToast('โหลดวิดีโอไม่ได้ กรุณาตรวจสอบไฟล์ s0.mp4 แล้วเปิดห้องใหม่', 'error');
+    });
+
+    $('btn-close-session').addEventListener('click', () => $('custom-modal').classList.remove('hidden'));
+    $('btn-modal-cancel').addEventListener('click', () => $('custom-modal').classList.add('hidden'));
+    $('btn-modal-confirm').addEventListener('click', event => withAction(event.currentTarget, async () => {
         actionVersion++;
-        applyState(await request(roomPath('/vote'), { choice: button.dataset.choice }));
+        await request(roomPath('/close'), {});
+        resetView();
     }));
-}
-$('form-reflection').addEventListener('submit', event => {
-    event.preventDefault();
-    withAction($('btn-submit-reflection'), async () => {
-        actionVersion++;
-        applyState(await request(roomPath('/reflection'), { text: $('input-reflection-word').value }));
+    window.addEventListener('pagehide', () => {
+        if (room) navigator.sendBeacon(roomPath('/close'), JSON.stringify({ key }));
     });
-});
-
-for (const id of ['btn-close-session', 'btn-end-and-reset']) {
-    $(id).addEventListener('click', () => $('custom-modal').classList.remove('hidden'));
+    window.addEventListener('pageshow', event => {
+        if (event.persisted && room) resetView();
+    });
 }
-$('btn-modal-cancel').addEventListener('click', () => $('custom-modal').classList.add('hidden'));
-$('btn-modal-confirm').addEventListener('click', event => withAction(event.currentTarget, async () => {
-    actionVersion++;
-    await request(roomPath('/close'), {});
-    resetView();
-}));
-window.addEventListener('pagehide', () => {
-    if (teacher && room) navigator.sendBeacon(roomPath('/close'), JSON.stringify({ key }));
-});
-window.addEventListener('pageshow', event => {
-    if (teacher && event.persisted && room) resetView();
-});
 
-$('btn-sound-toggle').hidden = !teacher;
-if (teacher) showView('view-landing');
-if (!teacher) {
+function bindStudentControls() {
+    $('form-student-join').addEventListener('submit', event => {
+        event.preventDefault();
+        withAction($('btn-submit-join'), async () => {
+            actionVersion++;
+            if (!key) {
+                const bytes = crypto.getRandomValues(new Uint8Array(24));
+                key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+            }
+            sessionStorage.setItem('ped-player:' + room, key);
+            applyState(await request(roomPath('/join'), { name: $('input-student-name').value, key }));
+        });
+    });
+    for (const button of voteButtons) {
+        button.addEventListener('click', () => withAction(button, async () => {
+            actionVersion++;
+            applyState(await request(roomPath('/vote'), { choice: button.dataset.choice }));
+        }));
+    }
+    $('form-reflection').addEventListener('submit', event => {
+        event.preventDefault();
+        withAction($('btn-submit-reflection'), async () => {
+            actionVersion++;
+            applyState(await request(roomPath('/reflection'), { text: $('input-reflection-word').value }));
+        });
+    });
+}
+
+if (teacher) {
+    bindTeacherControls();
+    showView('view-landing');
+} else if (room) {
+    bindStudentControls();
     showView('view-student-join');
     $('btn-submit-join').disabled = true;
     key = sessionStorage.getItem('ped-player:' + room);
+} else {
+    showView('view-closed');
 }
 setInterval(tick, 125);
 poll();
 
-
 function showView(id) {
+    if (id !== 'view-presentation') leavePresentationFullscreen();
     for (const view of document.querySelectorAll('main > [id^="view-"]')) {
         view.classList.toggle('hidden', view.id !== id);
     }
@@ -386,33 +391,6 @@ function showToast(message, type = 'info') {
     toast.textContent = message;
     $('toast-container').append(toast);
     setTimeout(() => toast.remove(), 4500);
-}
-
-function renderTeacherScene(scene) {
-    if (lastAnnouncedScene === scene) return;
-    lastAnnouncedScene = scene;
-    stopAllAudio();
-    $('scene-indicator-text').textContent = 'ซีนที่ ' + scene + ' / 4';
-    $('teacher-scene-controls').classList.remove('hidden');
-    [...$('scene-dots').children].forEach((dot, index) => {
-        dot.classList.toggle('bg-indigo-600', index < scene);
-        dot.classList.toggle('bg-slate-200', index >= scene);
-    });
-    document.querySelectorAll('.scene-content').forEach(element => {
-        element.classList.toggle('hidden', element.id !== 'content-scene-' + scene);
-    });
-    $('btn-prev-scene').disabled = scene === 1;
-    $('btn-next-scene').textContent = ['ถัดไป · เหตุการณ์ A', 'ถัดไป · เหตุการณ์ B', 'ถัดไป · เหตุการณ์ C', 'เปิดโหวต 60 วินาที'][scene - 1];
-    if (scene === 1) {
-        playScene1Audio();
-    } else {
-        playBeepAlert(['E5', 'G5', 'C5'][scene - 2]);
-        speakThai([
-            'เหตุการณ์ A เด็ก 2 ขวบ ปอดอักเสบ แม่เด็กตะโกนเรียก พยาบาลคะ น้องซึมลง หายใจอกบุ๋มลึกมากเลยค่ะ',
-            'เหตุการณ์ B เด็ก 5 ขวบ ดีเคเอ เครื่องอินฟิวชันปั๊มร้องเตือน อ็อกคลูชัน',
-            'เหตุการณ์ C กุมารแพทย์เดินมาถามหาแฟ้มประวัติเด็ก 8 เดือนเพื่อเตรียมวอร์ดราวด์'
-        ][scene - 2]);
-    }
 }
 
 function chip(text, className = 'game-chip') {
@@ -443,14 +421,12 @@ function renderWordCloud(reflections) {
     $('reflection-count').textContent = reflections.length + ' ข้อความ';
     const counts = new Map();
     for (const { text } of reflections) counts.set(text, (counts.get(text) || 0) + 1);
-    const palette = ['#4338ca', '#047857', '#be123c', '#92400e', '#0369a1'];
-    const words = [...counts].sort((a, b) => b[1] - a[1]).map(([word, count], index) => {
+    const words = [...counts].sort((a, b) => b[1] - a[1]).map(([word, count]) => {
         const label = chip(word + (count > 1 ? ' ×' + count : ''), 'game-chip word-cloud-item');
-        label.style.color = palette[index % palette.length];
-        label.style.fontSize = Math.min(32, 16 + (count - 1) * 4) + 'px';
+        label.style.fontSize = Math.min(72, 26 + (count - 1) * 8) + 'px';
         return label;
     });
-    $('wordcloud-box').replaceChildren(...(words.length ? words : [chip('กำลังรอข้อความสะท้อนคิดจากนักศึกษา')]));
+    $('wordcloud-box').replaceChildren(...(words.length ? words : [chip('กำลังรอข้อความ')]));
 }
 
 

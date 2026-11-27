@@ -1,27 +1,71 @@
 const http = require('node:http');
-const { readFileSync } = require('node:fs');
+const { createReadStream, readFileSync, statSync } = require('node:fs');
 const { networkInterfaces } = require('node:os');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { join } = require('node:path');
+const { pipeline } = require('node:stream/promises');
 
 const port = Number(process.env.PORT || 3000);
+const dev = process.argv.includes('--dev');
 const online = process.env.PUBLIC_MODE === '1';
-const teacherPassword = process.env.TEACHER_PASSWORD;
+// Teacher password is fixed by request; it is intentionally not read from the environment.
+const teacherPassword = '1234';
 const passwordDigest = password => createHash('sha256').update(password).digest();
-if (online && (!teacherPassword || teacherPassword.length < 16)) {
-    throw new Error('PUBLIC_MODE requires TEACHER_PASSWORD with at least 16 characters.');
-}
 const teacherDigest = online ? passwordDigest(teacherPassword) : null;
-const html = readFileSync(join(__dirname, 'pediatric_nursing_triage_game.html'));
-const script = readFileSync(join(__dirname, 'game.js'));
+const staticFiles = new Map([
+    ['teacher.html', 'text/html'],
+    ['student.html', 'text/html'],
+    ['shared.css', 'text/css'],
+    ['teacher.css', 'text/css'],
+    ['student.css', 'text/css'],
+    ['game.js', 'text/javascript'],
+    ['nurse.png', 'image/png']
+].map(([name, type]) => {
+    const path = join(__dirname, name);
+    return [`/${name}`, {
+        path,
+        content: dev ? null : readFileSync(path),
+        type: type.startsWith('image/') ? type : `${type}; charset=utf-8`
+    }];
+}));
 const addresses = [...new Set(Object.values(networkInterfaces()).flat()
     .filter(address => address.family === 'IPv4' && !address.internal)
     .map(address => address.address))];
 const token = (bytes = 24) => randomBytes(bytes).toString('hex');
 const rooms = new Map();
+const presentationPath = join(__dirname, 'vdo', 's0.mp4');
 
 function fail(status, message) {
     throw Object.assign(new Error(message), { status });
+}
+
+async function serveVideo(request, response, path) {
+    const file = statSync(path, { throwIfNoEntry: false });
+    if (!file?.isFile()) fail(404, 'ไม่พบไฟล์วิดีโอ');
+
+    const size = file.size;
+    const headers = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': size };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    let start = 0;
+    let end = size - 1;
+    if (range) {
+        const [, first, last] = range;
+        start = first ? Number(first) : Math.max(0, size - Number(last));
+        if (first && last) end = Math.min(end, Number(last));
+        if (start > end) {
+            response.writeHead(416, { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes */${size}` });
+            response.end();
+            return;
+        }
+        headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+        headers['Content-Length'] = end - start + 1;
+    }
+    response.writeHead(range ? 206 : 200, headers);
+    if (request.method === 'HEAD' || size === 0) {
+        response.end();
+    } else {
+        await pipeline(createReadStream(path, { start, end }), response);
+    }
 }
 
 async function readBody(request) {
@@ -46,7 +90,7 @@ function playerText(value, max) {
 }
 
 function state(room, host, player) {
-    const view = { phase: room.phase, scene: room.scene, remainingMs: Math.max(0, room.deadline - Date.now()) };
+    const view = { phase: room.phase, remainingMs: Math.max(0, room.deadline - Date.now()) };
     if (host) {
         const players = [...room.players.values()];
         view.students = players.map(({ name, choice }) => ({ name, choice }));
@@ -60,7 +104,7 @@ function openRoom() {
     const code = token(12);
     const room = {
         hostKey: token(), players: new Map(),
-        phase: 'lobby', scene: 0, deadline: 0, lastHostSeen: Date.now()
+        phase: 'lobby', deadline: 0, lastHostSeen: Date.now()
     };
     rooms.set(code, room);
     return { code, hostKey: room.hostKey, online, addresses: online ? [] : addresses, state: state(room, true) };
@@ -68,13 +112,8 @@ function openRoom() {
 
 function changeRoom(room, action) {
     if (action === 'start' && room.phase === 'lobby') {
-        room.phase = 'scenes';
-        room.scene = 1;
-    } else if (action === 'next' && room.phase === 'scenes' && room.scene < 4) {
-        room.scene++;
-    } else if (action === 'previous' && room.phase === 'scenes' && room.scene > 1) {
-        room.scene--;
-    } else if (action === 'next' && room.phase === 'scenes' && room.scene === 4) {
+        room.phase = 'presentation';
+    } else if (action === 'start-vote' && room.phase === 'presentation') {
         room.phase = 'voting';
         room.deadline = Date.now() + 60_000;
     } else if (action === 'reflection' && room.phase === 'voting' && Date.now() >= room.deadline) {
@@ -163,16 +202,25 @@ http.createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     try {
         const url = new URL(request.url, 'http://localhost');
-        if (request.method === 'GET' && ['/', '/pediatric_nursing_triage_game.html', '/game.js'].includes(url.pathname)) {
-            const isScript = url.pathname === '/game.js';
-            response.writeHead(200, { 'Content-Type': isScript ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8' });
-            response.end(isScript ? script : html);
+        if (url.pathname === '/vdo/s0.mp4' && ['GET', 'HEAD'].includes(request.method)) {
+            await serveVideo(request, response, presentationPath);
+            return;
+        }
+        const pagePath = url.pathname === '/' || url.pathname === '/pediatric_nursing_triage_game.html'
+            ? (url.searchParams.has('room') ? '/student.html' : '/teacher.html')
+            : url.pathname;
+        const file = staticFiles.get(pagePath);
+        if (request.method === 'GET' && file) {
+            const content = file.content ?? readFileSync(file.path);
+            response.writeHead(200, { 'Content-Type': file.type });
+            response.end(content);
             return;
         }
         const result = await api(request, url);
         response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify(result));
     } catch (error) {
+        if (response.headersSent || response.destroyed) return;
         if (!error.status) console.error(error);
         response.writeHead(error.status || 500, { 'Content-Type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify({ error: error.status ? error.message : 'เกิดข้อผิดพลาดที่เครื่องอาจารย์' }));

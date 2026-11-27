@@ -192,7 +192,7 @@ async function api(request, url) {
 
 setInterval(() => {
     for (const [code, room] of rooms) {
-        if (Date.now() - room.lastHostSeen >= 180_000) rooms.delete(code);
+        if (Date.now() - room.lastHostSeen >= 14_400_000) rooms.delete(code);
     }
 }, 15_000).unref();
 
